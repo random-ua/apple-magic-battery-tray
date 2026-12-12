@@ -2,13 +2,14 @@ using System;
 using System.IO;
 using Microsoft.Win32;
 
-namespace TrayBattery
+namespace AppleMagicBatteryTray
 {
     enum AppLanguage { System, English, Russian }
 
     sealed class TraySettings
     {
-        const string AppName = "TrayBattery";
+        // Keep the existing registry entry across application renames.
+        const string StartupEntryName = "TrayBattery";
         readonly string preferencesPath;
         readonly string runPath;
         readonly string command;
@@ -44,7 +45,7 @@ namespace TrayBattery
         public bool ReadStartup()
         {
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(runPath))
-                return key != null && !String.IsNullOrWhiteSpace(key.GetValue(AppName) as string);
+                return key != null && !String.IsNullOrWhiteSpace(key.GetValue(StartupEntryName) as string);
         }
 
         public void SaveStartup(bool enabled)
@@ -53,12 +54,12 @@ namespace TrayBattery
             {
                 if (command.Length > 260) throw new PathTooLongException();
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(runPath))
-                    key.SetValue(AppName, command, RegistryValueKind.String);
+                    key.SetValue(StartupEntryName, command, RegistryValueKind.String);
             }
             else
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(runPath, true))
-                    if (key != null) key.DeleteValue(AppName, false);
+                    if (key != null) key.DeleteValue(StartupEntryName, false);
             }
         }
     }

@@ -1,4 +1,4 @@
-namespace TrayBattery
+namespace AppleMagicBatteryTray
 {
     enum DeviceKind { Keyboard, Trackpad, Mouse }
     enum ChargeState { Unknown, NotCharging, Charging, Full }

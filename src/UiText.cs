@@ -1,7 +1,7 @@
 using System;
 using System.Globalization;
 
-namespace TrayBattery
+namespace AppleMagicBatteryTray
 {
     static class UiText
     {

@@ -1,20 +1,22 @@
-# TrayBattery
+# Apple Magic Battery Tray
 
-[Read in English](README.md)
+[English version](README.md)
 
-Утилита для Windows, которая показывает заряд Apple Magic Keyboard, Magic Trackpad 2 и Magic Mouse 2 в области уведомлений. Нажмите на значок в трее, чтобы увидеть подключённые устройства. Шестерёнка внизу слева открывает настройки языка и автозапуска.
+Проверяйте заряд клавиатуры, трекпада или мыши Apple прямо из области уведомлений Windows. Нажмите на значок в трее, чтобы увидеть проценты и состояние зарядки. Шестерёнка внизу открывает настройки языка и запуска при входе в Windows.
 
-![Панель TrayBattery с демонстрационными данными](docs/preview.png)
+![Заряд устройств и состояние зарядки в панели рядом с треем](docs/preview.png)
 
-## Сборка и запуск
+## Скачать
 
-Для запуска нужны Windows 10/11 и .NET Framework 4.8 или 4.8.1. Для сборки нужен поддерживаемый .NET SDK. Из папки проекта выполните:
+Скачайте ZIP для Windows со страницы [последнего релиза](https://github.com/random-ua/apple-magic-battery-tray/releases/latest), распакуйте его и запустите AppleMagicBatteryTray.exe. Для запуска нужны Windows 10 или 11 и .NET Framework 4.8 либо 4.8.1.
 
-    dotnet build TrayBattery.csproj -c Release
-    Start-Process .\bin\Release\net48\TrayBattery.exe
+Если значок скрыт, нажмите стрелку рядом с часами. Приложение проверено с Magic Keyboard (0x0267) и Magic Trackpad 2 (0x0265). Для Magic Mouse 2 и других поддерживаемых вариантов нужен совместимый отчёт о заряде Bluetooth HID.
 
-Проект также можно открыть и собрать в Visual Studio с компонентами для классических приложений .NET. При сборке через .NET SDK эталонные сборки для .NET Framework загружаются с NuGet, если их нет локально.
+## Сборка из исходников
 
-Если значок скрыт, раскройте меню ^ рядом с часами.
+С установленным .NET SDK выполните из папки проекта:
 
-TrayBattery читает заряд по Bluetooth HID. Проверено с Magic Keyboard (0x0267) и Magic Trackpad 2 (0x0265). Для других моделей нужен совместимый HID-отчёт.
+    dotnet build AppleMagicBatteryTray.csproj -c Release
+    Start-Process .\bin\Release\net48\AppleMagicBatteryTray.exe
+
+Проект также можно собрать в Visual Studio с компонентами для классических приложений .NET.

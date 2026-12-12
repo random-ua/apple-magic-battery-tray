@@ -8,10 +8,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace TrayBattery
+namespace AppleMagicBatteryTray
 {
     static class Program
     {
+        public const string DisplayName = "Apple Magic Battery Tray";
         [STAThread]
         static int Main(string[] args)
         {
@@ -285,7 +286,7 @@ namespace TrayBattery
             if (currentIcon != null) currentIcon.Dispose();
             currentIcon = replacement;
 
-            string tooltip = "TrayBattery";
+            string tooltip = Program.DisplayName;
             foreach (var device in devices.Where(d => d.Connected))
             {
                 string item = String.Format(" · {0}: {1}", device.Name,

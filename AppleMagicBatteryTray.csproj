@@ -2,6 +2,9 @@
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <OutputType>WinExe</OutputType>
+    <AssemblyTitle>Apple Magic Battery Tray</AssemblyTitle>
+    <Product>Apple Magic Battery Tray</Product>
+    <Version>0.1.0</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>src\app.manifest</ApplicationManifest>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace TrayBattery
+namespace AppleMagicBatteryTray
 {
     sealed class DeviceChangeWindow : NativeWindow, IDisposable
     {
@@ -16,7 +16,7 @@ namespace TrayBattery
 
         public DeviceChangeWindow()
         {
-            CreateHandle(new CreateParams { Caption = "TrayBattery device notifications" });
+            CreateHandle(new CreateParams { Caption = Program.DisplayName });
             var filter = new InterfaceFilter { Size = Marshal.SizeOf(typeof(InterfaceFilter)), Type = InterfaceType };
             HidD_GetHidGuid(out filter.ClassGuid);
             registration = RegisterDeviceNotification(Handle, ref filter, 0);

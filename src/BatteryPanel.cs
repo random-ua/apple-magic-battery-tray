@@ -6,7 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace TrayBattery
+namespace AppleMagicBatteryTray
 {
     sealed class BatteryDropDown : ToolStripDropDown
     {
@@ -24,7 +24,7 @@ namespace TrayBattery
         {
             this.panel = panel;
             mouseHook = OnGlobalMouse;
-            AccessibleName = "TrayBattery";
+            AccessibleName = Program.DisplayName;
             AutoClose = true;
             Padding = new Padding(1);
             Renderer = new ToolStripSystemRenderer();

@@ -1,18 +1,22 @@
-# TrayBattery
+# Apple Magic Battery Tray
 
-[Читать по-русски](README.ru.md)
+[Russian version](README.ru.md)
 
-A Windows tray utility for checking the battery of Apple Magic Keyboard, Magic Trackpad 2, and Magic Mouse 2. Click the tray icon to see connected devices. The gear at the bottom left opens language and startup settings.
+Check the battery on your Apple Bluetooth keyboard, trackpad, or mouse right from the Windows notification area. Click the tray icon to see battery levels and charging status. The gear button lets you choose a language or have the app start when you sign in.
 
-![TrayBattery with sample battery readings](docs/preview.png)
+![Battery levels and charging status in the Windows tray popup](docs/preview.png)
 
-## Build and run
+## Download
 
-Running TrayBattery requires Windows 10 or 11 and .NET Framework 4.8 or 4.8.1. To build it, use a supported .NET SDK and run these commands from the project folder:
+Get the Windows ZIP from the [latest release](https://github.com/random-ua/apple-magic-battery-tray/releases/latest). Extract it and run AppleMagicBatteryTray.exe. The app runs on Windows 10 and 11 with .NET Framework 4.8 or 4.8.1.
 
-    dotnet build TrayBattery.csproj -c Release
-    Start-Process .\bin\Release\net48\TrayBattery.exe
+If the icon is hidden, use the arrow next to the clock to find it. The app has been tested with the Magic Keyboard (0x0267) and Magic Trackpad 2 (0x0265). Magic Mouse 2 and other supported variants need a compatible Bluetooth HID battery report.
 
-You can also open the project in Visual Studio with the .NET desktop development workload. The .NET SDK restores the .NET Framework reference assemblies from NuGet when needed.
+## Build from source
 
-If the icon is hidden, open the overflow area next to the clock. TrayBattery reads battery data over Bluetooth HID and has been tested with Magic Keyboard (0x0267) and Magic Trackpad 2 (0x0265). Other models require a compatible HID report.
+With a supported .NET SDK installed, run this from the repository root:
+
+    dotnet build AppleMagicBatteryTray.csproj -c Release
+    Start-Process .\bin\Release\net48\AppleMagicBatteryTray.exe
+
+You can also build the project in Visual Studio with the .NET desktop development workload.
