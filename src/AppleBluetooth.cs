@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -57,7 +58,7 @@ namespace TrayBattery
             }
             finally { SetupDiDestroyDeviceInfoList(set); }
 
-            return BatteryDevice.IncludeMissing(devices.Values);
+            return devices.Values.OrderBy(device => device.Kind).ThenBy(device => device.Name).ToArray();
         }
 
         static void ReadInterface(string path, uint node, IDictionary<ulong, BatteryDevice> devices)

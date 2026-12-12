@@ -66,7 +66,7 @@ namespace TrayBattery
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
         readonly NotifyIcon tray = new NotifyIcon();
-        BatteryDevice[] devices = BatteryDevice.IncludeMissing(new BatteryDevice[0]);
+        BatteryDevice[] devices = new BatteryDevice[0];
         Icon currentIcon;
         bool reading;
         bool exiting;
@@ -134,7 +134,7 @@ namespace TrayBattery
                 Trace.TraceWarning(error.ToString());
                 if (!exiting)
                 {
-                    devices = BatteryDevice.IncludeMissing(new BatteryDevice[0]);
+                    devices = new BatteryDevice[0];
                     Render("Не удалось проверить Bluetooth");
                 }
             }

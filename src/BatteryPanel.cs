@@ -8,54 +8,16 @@ using System.Windows.Forms;
 
 namespace TrayBattery
 {
-    static class Palette
-    {
-        public static readonly Color Background = Color.FromArgb(25, 29, 38);
-        public static readonly Color Card = Color.FromArgb(35, 41, 53);
-        public static readonly Color Edge = Color.FromArgb(56, 64, 82);
-        public static readonly Color Text = Color.FromArgb(245, 247, 252);
-        public static readonly Color Secondary = Color.FromArgb(162, 174, 197);
-        public static readonly Color Muted = Color.FromArgb(136, 147, 169);
-
-        public static Color Level(int? level)
-        {
-            if (!level.HasValue) return Muted;
-            if (level <= 20) return Color.FromArgb(255, 115, 124);
-            if (level <= 40) return Color.FromArgb(246, 193, 92);
-            return Color.FromArgb(101, 220, 171);
-        }
-
-        public static void RoundFill(Graphics g, RectangleF rect, float radius, Color color)
-        {
-            float diameter = Math.Min(2 * radius, Math.Min(rect.Width, rect.Height));
-            if (diameter <= 0) return;
-            var corner = new RectangleF(rect.Location, new SizeF(diameter, diameter));
-            using (var path = new GraphicsPath())
-            using (var brush = new SolidBrush(color))
-            {
-                path.AddArc(corner, 180, 90);
-                corner.X = rect.Right - diameter;
-                path.AddArc(corner, 270, 90);
-                corner.Y = rect.Bottom - diameter;
-                path.AddArc(corner, 0, 90);
-                corner.X = rect.Left;
-                path.AddArc(corner, 90, 90);
-                path.CloseFigure();
-                g.FillPath(brush, path);
-            }
-        }
-    }
-
     sealed class BatteryPanel : Form
     {
-        const int PanelWidth = 374, RowHeight = 78, MaxVisibleRows = 5;
-        const int HeaderHeight = 83, FooterHeight = 50;
+        const int PanelWidth = 318, HeaderHeight = 41, RowHeight = 54, FooterHeight = 44, MaxVisibleRows = 5;
         readonly FlowLayoutPanel rows;
-        readonly Label subtitle;
+        readonly Label empty;
         readonly Label updated;
         readonly Button refresh;
         readonly float scale;
-        readonly Font supportingFont;
+        readonly Font titleFont = new Font("Segoe UI Semibold", 11, GraphicsUnit.Point);
+        readonly Font supportingFont = new Font("Segoe UI", 9, GraphicsUnit.Point);
         Rectangle workArea;
         Point anchor;
 
@@ -70,37 +32,37 @@ namespace TrayBattery
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            BackColor = Palette.Background;
-            ForeColor = Palette.Text;
+            BackColor = SystemColors.Window;
+            ForeColor = SystemColors.WindowText;
             KeyPreview = true;
-            supportingFont = new Font("Segoe UI", 9, GraphicsUnit.Point);
-            ClientSize = new Size(Px(PanelWidth), Px(HeaderHeight + 3 * RowHeight + FooterHeight));
 
             var title = new Label
             {
-                Text = "Заряд устройств", AutoSize = true,
-                Font = new Font("Segoe UI Semibold", 16, GraphicsUnit.Point),
-                Location = new Point(Px(19), Px(13))
+                Text = "Заряд устройств", AutoSize = true, Font = titleFont,
+                Location = new Point(Px(13), Px(11))
             };
-            subtitle = new Label { AutoSize = true, Location = new Point(Px(22), Px(49)), ForeColor = Palette.Secondary, Font = supportingFont };
             rows = new FlowLayoutPanel
             {
-                Location = new Point(Px(18), Px(HeaderHeight)),
-                Width = Px(PanelWidth - 32), FlowDirection = FlowDirection.TopDown,
-                AutoScroll = true, WrapContents = false
+                Location = new Point(Px(14), Px(HeaderHeight)),
+                Width = Px(PanelWidth - 28), FlowDirection = FlowDirection.TopDown,
+                WrapContents = false
             };
-            updated = new Label { Font = supportingFont, ForeColor = Palette.Secondary, AutoSize = false };
+            empty = new Label
+            {
+                Text = "Нет подключённых устройств",
+                ForeColor = SystemColors.GrayText, Font = supportingFont, AutoSize = true,
+                Location = new Point(Px(14), Px(HeaderHeight + 16))
+            };
+            updated = new Label { Font = supportingFont, ForeColor = SystemColors.GrayText, TextAlign = ContentAlignment.MiddleLeft };
             refresh = new Button
             {
-                Text = "Обновить", Font = supportingFont, FlatStyle = FlatStyle.Flat,
-                BackColor = Palette.Card, Size = new Size(Px(89), Px(28)), Cursor = Cursors.Hand,
-                UseVisualStyleBackColor = false
+                Text = "Обновить", Font = supportingFont, FlatStyle = FlatStyle.System,
+                Size = new Size(Px(84), Px(26))
             };
-            refresh.FlatAppearance.BorderColor = Palette.Edge;
             refresh.Click += delegate { if (RefreshRequested != null) RefreshRequested(this, EventArgs.Empty); };
 
-            Controls.AddRange(new Control[] { title, subtitle, rows, updated, refresh });
-            Disposed += delegate { title.Font.Dispose(); supportingFont.Dispose(); };
+            Controls.AddRange(new Control[] { title, rows, empty, updated, refresh });
+            Disposed += delegate { titleFont.Dispose(); supportingFont.Dispose(); };
             Deactivate += delegate { Hide(); };
         }
 
@@ -108,26 +70,29 @@ namespace TrayBattery
 
         public void SetReadings(BatteryDevice[] devices, string timestamp)
         {
+            BatteryDevice[] connected = devices.Where(device => device.Connected).ToArray();
+            bool hasRows = connected.Length > 0;
+            bool scroll = connected.Length > MaxVisibleRows;
+            int rowArea = Math.Max(1, Math.Min(connected.Length, MaxVisibleRows)) * Px(RowHeight);
+
             rows.SuspendLayout();
             try
             {
                 while (rows.Controls.Count > 0) rows.Controls[0].Dispose();
-                Width = Px(PanelWidth);
-                int rowArea = Math.Min(devices.Length, MaxVisibleRows) * (Px(70) + Px(8));
-                int cardWidth = PanelWidth - (devices.Length > MaxVisibleRows ? 58 : 36);
-                foreach (BatteryDevice device in devices)
+                rows.AutoScroll = scroll;
+                rows.Height = rowArea;
+                int rowWidth = rows.ClientSize.Width - (scroll ? SystemInformation.VerticalScrollBarWidth : 0);
+                foreach (BatteryDevice device in connected)
                 {
-                    var row = new DeviceRow(device, scale, cardWidth);
-                    row.Margin = new Padding(0, 0, 0, Px(8));
+                    var row = new DeviceRow(device, scale, rowWidth, Px(RowHeight));
+                    row.Margin = Padding.Empty;
                     rows.Controls.Add(row);
                 }
-                rows.AutoScroll = devices.Length > MaxVisibleRows;
-                rows.Height = rowArea;
+                rows.Visible = hasRows;
+                empty.Visible = !hasRows;
                 ClientSize = new Size(Px(PanelWidth), Px(HeaderHeight) + rowArea + Px(FooterHeight));
-                updated.SetBounds(Px(22), Height - Px(36), Px(217), Px(23));
-                refresh.Location = new Point(Width - Px(108), Height - Px(39));
-                int count = devices.Count(d => d.Connected);
-                subtitle.Text = count == 0 ? "Bluetooth · Нет подключений" : "Bluetooth · Подключено: " + count;
+                updated.SetBounds(Px(14), Height - Px(35), Px(194), Px(26));
+                refresh.Location = new Point(Width - Px(98), Height - Px(35));
                 updated.Text = timestamp;
                 if (Visible) PositionAtAnchor();
                 Invalidate();
@@ -169,8 +134,13 @@ namespace TrayBattery
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            using (var pen = new Pen(Palette.Edge))
-                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            using (var border = new Pen(SystemColors.ControlDark))
+                e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            using (var separator = new Pen(SystemColors.ControlLight))
+                e.Graphics.DrawLine(separator, Px(14), Px(HeaderHeight) - 1, Width - Px(14), Px(HeaderHeight) - 1);
+            if (!rows.Visible)
+                using (var separator = new Pen(SystemColors.ControlLight))
+                    e.Graphics.DrawLine(separator, Px(14), Height - Px(FooterHeight), Width - Px(14), Height - Px(FooterHeight));
         }
 
         sealed class DeviceRow : Control
@@ -178,17 +148,15 @@ namespace TrayBattery
             readonly BatteryDevice device;
             readonly float scale;
             readonly Font nameFont = new Font("Segoe UI Semibold", 14, GraphicsUnit.Pixel);
-            readonly Font statusFont = new Font("Segoe UI", 11.5f, GraphicsUnit.Pixel);
-            readonly Font percentFont = new Font("Segoe UI Semibold", 20, GraphicsUnit.Pixel);
-            readonly int width;
+            readonly Font statusFont = new Font("Segoe UI", 12, GraphicsUnit.Pixel);
+            readonly Font percentFont = new Font("Segoe UI Semibold", 16, GraphicsUnit.Pixel);
 
-            public DeviceRow(BatteryDevice device, float scale, int width)
+            public DeviceRow(BatteryDevice device, float scale, int width, int height)
             {
                 this.device = device;
                 this.scale = scale;
-                this.width = width;
-                Size = new Size((int)Math.Round(width * scale), (int)Math.Round(70 * scale));
-                BackColor = Palette.Background;
+                Size = new Size(width, height);
+                BackColor = SystemColors.Window;
                 AccessibleRole = AccessibleRole.StaticText;
                 AccessibleName = device.Name + ", " + device.Status +
                     (device.Percent.HasValue ? ", " + device.Percent + "%" : "");
@@ -201,53 +169,73 @@ namespace TrayBattery
                 g.ScaleTransform(scale, scale);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                var accent = Palette.Level(device.Percent);
-                Palette.RoundFill(g, new RectangleF(0, 0, width, 70), 10, Palette.Card);
-                Palette.RoundFill(g, new RectangleF(12, 13, 35, 35), 8, Palette.Background);
-                DrawDevice(g, device.Kind, device.Connected ? Palette.Text : Palette.Muted);
+                float width = Width / scale;
+                float bottom = (Height - 1) / scale;
+                using (var separator = new Pen(SystemColors.ControlLight))
+                    g.DrawLine(separator, 0, bottom, width, bottom);
+
+                using (var pen = new Pen(SystemColors.WindowText, 1.35f))
+                {
+                    pen.LineJoin = LineJoin.Round;
+                    pen.StartCap = pen.EndCap = LineCap.Round;
+                    DrawDevice(g, pen, device.Kind);
+                    if (device.Charge == ChargeState.Charging) DrawCable(g, pen, device.Kind);
+                }
+
                 string details = device.Status;
                 if (!String.IsNullOrEmpty(device.Model) && device.Name != device.Model)
-                    details += "  ·  " + device.Model;
+                    details += " · " + device.Model;
 
-                using (var primary = new SolidBrush(device.Connected ? Palette.Text : Palette.Muted))
-                using (var supporting = new SolidBrush(device.Connected ? Palette.Secondary : Palette.Muted))
-                using (var level = new SolidBrush(accent))
+                using (var primary = new SolidBrush(SystemColors.WindowText))
+                using (var supporting = new SolidBrush(SystemColors.GrayText))
                 using (var left = new StringFormat { FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                 using (var right = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
                 {
-                    g.DrawString(device.Name, nameFont, primary, new RectangleF(58, 9, width - 135, 20), left);
-                    g.DrawString(details, statusFont, supporting, new RectangleF(58, 29, width - 73, 20), left);
-                    g.DrawString(device.Percent.HasValue ? device.Percent + "%" : "—", percentFont, level,
-                        new RectangleF(width - 75, 10, 62, 29), right);
+                    g.DrawString(device.Name, nameFont, primary, new RectangleF(61, 9, width - 120, 20), left);
+                    g.DrawString(details, statusFont, supporting, new RectangleF(61, 28, width - 120, 18), left);
+                    g.DrawString(device.Percent.HasValue ? device.Percent + "%" : "—", percentFont, primary,
+                        new RectangleF(width - 53, 9, 52, 22), right);
                 }
-                float barWidth = width - 72;
-                Palette.RoundFill(g, new RectangleF(58, 53, barWidth, 5), 2.5f, Palette.Edge);
-                if (device.Percent > 0)
-                    Palette.RoundFill(g, new RectangleF(58, 53, barWidth * device.Percent.Value / 100f, 5), 2.5f, accent);
+
+                if (device.Percent.HasValue)
+                {
+                    float start = width - 42, end = width - 3;
+                    using (var track = new Pen(SystemColors.ControlLight, 2))
+                    using (var fill = new Pen(SystemColors.ControlDarkDark, 2))
+                    {
+                        g.DrawLine(track, start, 36, end, 36);
+                        if (device.Percent > 0) g.DrawLine(fill, start, 36, start + (end - start) * device.Percent.Value / 100f, 36);
+                    }
+                }
             }
 
-            static void DrawDevice(Graphics g, DeviceKind kind, Color color)
+            static void DrawDevice(Graphics g, Pen pen, DeviceKind kind)
             {
-                using (var pen = new Pen(color, 1.35f))
+                switch (kind)
                 {
-                    if (kind == DeviceKind.Keyboard)
-                    {
-                        g.DrawRectangle(pen, 19, 24, 21, 12);
-                        for (int x = 22; x <= 36; x += 4) g.DrawLine(pen, x, 28, x + 1, 28);
-                        g.DrawLine(pen, 25, 32, 34, 32);
-                    }
-                    else if (kind == DeviceKind.Trackpad)
-                    {
-                        g.DrawRectangle(pen, 19, 22, 21, 16);
-                        g.DrawLine(pen, 22, 34, 37, 34);
-                    }
-                    else
-                    {
-                        g.DrawEllipse(pen, 23, 20, 13, 20);
-                        g.DrawLine(pen, 29.5f, 21, 29.5f, 27);
-                        g.DrawLine(pen, 24, 28, 35, 28);
-                    }
+                    case DeviceKind.Keyboard:
+                        g.DrawRectangle(pen, 2, 19, 28, 15);
+                        for (int x = 6; x <= 25; x += 4) g.DrawLine(pen, x, 24, x + 1, 24);
+                        g.DrawLine(pen, 10, 29, 22, 29);
+                        break;
+                    case DeviceKind.Trackpad:
+                        g.DrawRectangle(pen, 4, 17, 24, 19);
+                        g.DrawLine(pen, 7, 31, 25, 31);
+                        break;
+                    case DeviceKind.Mouse:
+                        g.DrawEllipse(pen, 8, 15, 16, 23);
+                        g.DrawLine(pen, 16, 16, 16, 23);
+                        g.DrawLine(pen, 10, 24, 22, 24);
+                        break;
                 }
+            }
+
+            static void DrawCable(Graphics g, Pen pen, DeviceKind kind)
+            {
+                int edge = kind == DeviceKind.Keyboard ? 30 : kind == DeviceKind.Trackpad ? 28 : 24;
+                g.DrawBezier(pen, edge, 27, 37, 27, 34, 34, 42, 34);
+                g.DrawRectangle(pen, 42, 31, 7, 6);
+                g.DrawRectangle(pen, 49, 32, 4, 4);
             }
 
             protected override void Dispose(bool disposing)
@@ -267,21 +255,18 @@ namespace TrayBattery
     {
         public static Icon Create(BatteryDevice[] devices)
         {
-            int? keyboard = Minimum(devices.Where(d => d.Kind == DeviceKind.Keyboard).ToArray());
-            int? pointer = Minimum(devices.Where(d => d.Kind != DeviceKind.Keyboard).ToArray());
+            var connected = devices.Where(device => device.Connected).ToArray();
             using (var bitmap = new Bitmap(32, 32))
             {
                 using (Graphics g = Graphics.FromImage(bitmap))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    Palette.RoundFill(g, new RectangleF(0, 6, 32, 20), 7, Palette.Background);
-                    using (var outline = new Pen(Palette.Muted, 1.5f))
+                    if (connected.Length == 0) Dot(g, null, 10);
+                    else
                     {
-                        g.DrawEllipse(outline, 4, 11, 10, 10);
-                        g.DrawEllipse(outline, 18, 11, 10, 10);
+                        DrawGroup(g, connected.Where(d => d.Kind == DeviceKind.Keyboard).ToArray(), 4);
+                        DrawGroup(g, connected.Where(d => d.Kind != DeviceKind.Keyboard).ToArray(), 17);
                     }
-                    Dot(g, keyboard, 4);
-                    Dot(g, pointer, 18);
                 }
 
                 IntPtr native = bitmap.GetHicon();
@@ -290,15 +275,23 @@ namespace TrayBattery
             }
         }
 
-        static void Dot(Graphics g, int? level, int x)
+        static void DrawGroup(Graphics g, BatteryDevice[] devices, int x)
         {
-            using (var brush = new SolidBrush(Palette.Level(level)))
-                g.FillEllipse(brush, x, 11, 10, 10);
+            if (devices.Length != 0) Dot(g, devices.Select(d => d.Percent).Min(), x);
         }
 
-        static int? Minimum(BatteryDevice[] devices)
+        static void Dot(Graphics g, int? level, int x)
         {
-            return devices.Where(d => d.Connected).Select(d => d.Percent).Min();
+            Color color = !level.HasValue ? Color.FromArgb(168, 168, 168)
+                : level <= 20 ? Color.FromArgb(227, 82, 78)
+                : level <= 40 ? Color.FromArgb(226, 169, 60)
+                : Color.FromArgb(62, 174, 114);
+            using (var brush = new SolidBrush(color))
+            using (var outline = new Pen(Color.FromArgb(62, 62, 62), 1.5f))
+            {
+                g.FillEllipse(brush, x, 10, 11, 11);
+                g.DrawEllipse(outline, x, 10, 11, 11);
+            }
         }
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);

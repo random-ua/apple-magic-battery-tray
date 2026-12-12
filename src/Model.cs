@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
 namespace TrayBattery
 {
     enum DeviceKind { Keyboard, Trackpad, Mouse }
@@ -42,37 +38,13 @@ namespace TrayBattery
             }
         }
 
-        public static string Category(DeviceKind kind)
-        {
-            switch (kind)
-            {
-                case DeviceKind.Keyboard: return "Клавиатура";
-                case DeviceKind.Trackpad: return "Трекпад";
-                default: return "Мышь";
-            }
-        }
-
-        public static BatteryDevice[] IncludeMissing(IEnumerable<BatteryDevice> devices)
-        {
-            var rows = new List<BatteryDevice>();
-            foreach (DeviceKind kind in Enum.GetValues(typeof(DeviceKind)))
-            {
-                var matches = devices.Where(d => d.Kind == kind).OrderBy(d => d.Name).ToArray();
-                if (matches.Length == 0)
-                    rows.Add(new BatteryDevice(kind, Category(kind), "", false, null));
-                else
-                    rows.AddRange(matches);
-            }
-            return rows.ToArray();
-        }
-
         public static BatteryDevice[] Demo()
         {
-            return IncludeMissing(new[]
+            return new[]
             {
-                new BatteryDevice(DeviceKind.Keyboard, "Magic Keyboard", "Клавиатура", true, 18, ChargeState.NotCharging),
-                new BatteryDevice(DeviceKind.Trackpad, "Magic Trackpad", "Трекпад", true, 72, ChargeState.Charging)
-            });
+                new BatteryDevice(DeviceKind.Keyboard, "Magic Keyboard", "", true, 18, ChargeState.NotCharging),
+                new BatteryDevice(DeviceKind.Trackpad, "Magic Trackpad", "", true, 72, ChargeState.Charging)
+            };
         }
     }
 }
