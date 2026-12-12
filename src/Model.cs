@@ -27,13 +27,13 @@ namespace TrayBattery
         {
             get
             {
-                if (!Connected) return "Не подключено";
+                if (!Connected) return UiText.Disconnected;
                 switch (Charge)
                 {
-                    case ChargeState.Charging: return "Заряжается";
-                    case ChargeState.NotCharging: return "Не заряжается";
-                    case ChargeState.Full: return "Заряд завершён";
-                    default: return Percent.HasValue ? "Статус зарядки неизвестен" : "Заряд недоступен";
+                    case ChargeState.Charging: return UiText.Charging;
+                    case ChargeState.NotCharging: return UiText.NotCharging;
+                    case ChargeState.Full: return UiText.Full;
+                    default: return Percent.HasValue ? UiText.UnknownCharge : UiText.NoReading;
                 }
             }
         }

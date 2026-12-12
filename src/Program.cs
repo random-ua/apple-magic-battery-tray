@@ -28,15 +28,16 @@ namespace TrayBattery
 
             if (args.Length == 2 && args[0] == "--capture")
             {
-                using (var panel = new BatteryPanel())
+                var panel = new BatteryPanel();
+                using (var popup = new BatteryDropDown(panel))
                 {
-                    panel.SetReadings(BatteryDevice.Demo(), "Обновлено в 14:36");
-                    panel.Opacity = 0;
-                    panel.Show();
+                    panel.SetReadings(BatteryDevice.Demo(), UiText.Updated(new DateTime(2000, 1, 1, 14, 36, 0)));
+                    popup.Opacity = 0;
+                    popup.OpenAt(Screen.PrimaryScreen.WorkingArea.Location);
                     panel.Update();
-                    using (var bitmap = new Bitmap(panel.Width, panel.Height))
+                    using (var bitmap = new Bitmap(popup.Width, popup.Height))
                     {
-                        panel.DrawToBitmap(bitmap, panel.ClientRectangle);
+                        popup.DrawToBitmap(bitmap, popup.ClientRectangle);
                         bitmap.Save(args[1], System.Drawing.Imaging.ImageFormat.Png);
                     }
                 }
@@ -63,6 +64,7 @@ namespace TrayBattery
         const int AutoRefreshMs = 30000;
 
         readonly BatteryPanel panel = new BatteryPanel();
+        readonly BatteryDropDown popup;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
         readonly NotifyIcon tray = new NotifyIcon();
@@ -75,29 +77,22 @@ namespace TrayBattery
         public TrayApp(bool showOnStart)
         {
             this.showOnStart = showOnStart;
-            menu.Items.Add("Открыть", null, delegate { Open(); });
-            menu.Items.Add("Обновить", null, delegate { Refresh(); });
+            popup = new BatteryDropDown(panel);
+            menu.Items.Add(UiText.Open, null, delegate { Open(); });
+            menu.Items.Add(UiText.Refresh, null, delegate { Refresh(); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Выйти", null, delegate { ExitThread(); });
+            menu.Items.Add(UiText.Exit, null, delegate { ExitThread(); });
             tray.ContextMenuStrip = menu;
             tray.MouseClick += delegate(object sender, MouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left) return;
-                if (panel.Visible) panel.Hide();
+                if (popup.Visible) popup.Close();
                 else Open();
             };
 
-            panel.FormClosing += delegate(object sender, FormClosingEventArgs e)
-            {
-                if (!exiting && e.CloseReason == CloseReason.UserClosing)
-                {
-                    e.Cancel = true;
-                    panel.Hide();
-                }
-            };
             panel.RefreshRequested += delegate { Refresh(); };
 
-            Render("Ожидание проверки…");
+            Render(UiText.Checking);
             tray.Visible = true;
             timer.Tick += delegate
             {
@@ -114,7 +109,7 @@ namespace TrayBattery
 
         void Open()
         {
-            panel.Open(Cursor.Position);
+            popup.OpenAt(Cursor.Position);
             Refresh();
         }
 
@@ -127,7 +122,7 @@ namespace TrayBattery
                 BatteryDevice[] result = await Task.Run(() => AppleBluetooth.Read());
                 if (exiting) return;
                 devices = result;
-                Render("Обновлено в " + DateTime.Now.ToString("HH:mm"));
+                Render(UiText.Updated(DateTime.Now));
             }
             catch (Exception error)
             {
@@ -135,7 +130,7 @@ namespace TrayBattery
                 if (!exiting)
                 {
                     devices = new BatteryDevice[0];
-                    Render("Не удалось проверить Bluetooth");
+                    Render(UiText.ReadFailed);
                 }
             }
             finally { reading = false; }
@@ -144,6 +139,7 @@ namespace TrayBattery
         void Render(string timestamp)
         {
             panel.SetReadings(devices, timestamp);
+            popup.FitContent();
             Icon replacement = TrayGlyph.Create(devices);
             tray.Icon = replacement;
             if (currentIcon != null) currentIcon.Dispose();
@@ -177,7 +173,7 @@ namespace TrayBattery
                 tray.Dispose();
                 if (currentIcon != null) currentIcon.Dispose();
                 menu.Dispose();
-                panel.Dispose();
+                popup.Dispose();
             }
             base.Dispose(disposing);
         }
