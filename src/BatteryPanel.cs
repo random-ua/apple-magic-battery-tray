@@ -145,10 +145,26 @@ namespace TrayBattery
         readonly Label empty;
         readonly Label updated;
         readonly Button refresh;
+        readonly Button gear;
+        readonly Panel settingsView;
+        readonly Label languageLabel;
+        readonly RadioButton systemLanguage;
+        readonly RadioButton english;
+        readonly RadioButton russian;
+        readonly CheckBox startup;
+        readonly Label settingsError;
+        readonly ToolTip settingsTip = new ToolTip();
         readonly float scale;
         readonly Font supportingFont = new Font("Segoe UI", 9, GraphicsUnit.Point);
+        readonly Font iconFont = new Font("Segoe UI Symbol", 13, GraphicsUnit.Point);
+        bool hasRows;
+        bool syncingSettings;
 
         public event EventHandler RefreshRequested;
+        public event EventHandler SettingsRequested;
+        public event Action<AppLanguage> LanguageChanged;
+        public event Action<bool> StartupChanged;
+        public bool ShowingSettings { get; private set; }
 
         public BatteryPanel()
         {
@@ -177,11 +193,98 @@ namespace TrayBattery
             };
             refresh.Click += delegate { if (RefreshRequested != null) RefreshRequested(this, EventArgs.Empty); };
 
-            Controls.AddRange(new Control[] { rows, empty, updated, refresh });
-            Disposed += delegate { supportingFont.Dispose(); };
+            gear = new Button { Font = iconFont, FlatStyle = FlatStyle.Flat, Size = new Size(Px(31), Px(29)) };
+            gear.FlatAppearance.BorderSize = 0;
+            gear.Click += delegate { if (SettingsRequested != null) SettingsRequested(this, EventArgs.Empty); };
+            settingsView = new Panel { Location = new Point(Px(14), Px(TopPadding)), Size = new Size(Px(PanelWidth - 28), Px(108)) };
+            languageLabel = new Label { Font = supportingFont, AutoSize = true, Location = new Point(0, Px(8)) };
+            systemLanguage = LanguageOption(0, AppLanguage.System);
+            english = LanguageOption(126, AppLanguage.English);
+            russian = LanguageOption(211, AppLanguage.Russian);
+            startup = new CheckBox { Font = supportingFont, AutoSize = true, Location = new Point(0, Px(70)) };
+            startup.CheckedChanged += delegate
+            {
+                if (!syncingSettings && StartupChanged != null) StartupChanged(startup.Checked);
+            };
+            settingsView.Controls.AddRange(new Control[] { languageLabel, systemLanguage, english, russian, startup });
+            settingsError = new Label
+            {
+                Font = supportingFont, ForeColor = SystemColors.WindowText,
+                TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true
+            };
+
+            Controls.AddRange(new Control[] { rows, empty, settingsView, gear, updated, refresh, settingsError });
+            Localize();
+            Disposed += delegate { supportingFont.Dispose(); iconFont.Dispose(); settingsTip.Dispose(); };
         }
 
         int Px(int value) { return (int)Math.Round(value * scale); }
+
+        RadioButton LanguageOption(int x, AppLanguage language)
+        {
+            var option = new RadioButton { Font = supportingFont, AutoSize = true, Location = new Point(Px(x), Px(31)) };
+            option.CheckedChanged += delegate
+            {
+                if (!syncingSettings && option.Checked && LanguageChanged != null) LanguageChanged(language);
+            };
+            return option;
+        }
+
+        public void Localize()
+        {
+            empty.Text = UiText.NoDevices;
+            refresh.Text = UiText.Refresh;
+            languageLabel.Text = UiText.InterfaceLanguage;
+            systemLanguage.Text = UiText.SystemLanguage;
+            english.Text = "English";
+            russian.Text = "Русский";
+            startup.Text = UiText.StartWithWindows;
+            gear.Text = ShowingSettings ? "←" : "⚙";
+            gear.AccessibleName = ShowingSettings ? UiText.Back : UiText.Settings;
+            settingsTip.SetToolTip(gear, gear.AccessibleName);
+        }
+
+        public void SetSettingsValues(AppLanguage language, bool? startAtLogin)
+        {
+            syncingSettings = true;
+            try
+            {
+                systemLanguage.Checked = language == AppLanguage.System;
+                english.Checked = language == AppLanguage.English;
+                russian.Checked = language == AppLanguage.Russian;
+                if (startAtLogin.HasValue) startup.Checked = startAtLogin.Value;
+                startup.Enabled = startAtLogin.HasValue;
+            }
+            finally { syncingSettings = false; }
+        }
+
+        public void ShowSettings(bool show)
+        {
+            ShowingSettings = show;
+            Localize();
+            UpdateLayout();
+        }
+
+        public void ShowSettingsError(string message)
+        {
+            settingsError.Text = message;
+        }
+
+        void UpdateLayout()
+        {
+            rows.Visible = !ShowingSettings && hasRows;
+            empty.Visible = !ShowingSettings && !hasRows;
+            settingsView.Visible = ShowingSettings;
+            updated.Visible = refresh.Visible = !ShowingSettings;
+            settingsError.Visible = ShowingSettings;
+            int bodyHeight = ShowingSettings ? settingsView.Height : rows.Height;
+            ClientSize = new Size(Px(PanelWidth), Px(TopPadding) + bodyHeight + Px(FooterHeight));
+            gear.Location = new Point(Px(10), Height - Px(37));
+            updated.SetBounds(Px(48), Height - Px(35), Px(188), Px(26));
+            settingsError.SetBounds(Px(48), Height - Px(35), Px(PanelWidth - 62), Px(26));
+            refresh.Location = new Point(Width - Px(98), Height - Px(35));
+            Invalidate();
+        }
 
         public void SetTimestamp(string timestamp)
         {
@@ -191,7 +294,7 @@ namespace TrayBattery
         public void SetReadings(BatteryDevice[] devices, string timestamp)
         {
             BatteryDevice[] connected = devices.Where(device => device.Connected).ToArray();
-            bool hasRows = connected.Length > 0;
+            hasRows = connected.Length > 0;
             bool scroll = connected.Length > MaxVisibleRows;
             int rowArea = Math.Max(1, Math.Min(connected.Length, MaxVisibleRows)) * Px(RowHeight);
 
@@ -208,13 +311,8 @@ namespace TrayBattery
                     row.Margin = Padding.Empty;
                     rows.Controls.Add(row);
                 }
-                rows.Visible = hasRows;
-                empty.Visible = !hasRows;
-                ClientSize = new Size(Px(PanelWidth), Px(TopPadding) + rowArea + Px(FooterHeight));
-                updated.SetBounds(Px(14), Height - Px(35), Px(194), Px(26));
-                refresh.Location = new Point(Width - Px(98), Height - Px(35));
                 SetTimestamp(timestamp);
-                Invalidate();
+                UpdateLayout();
             }
             finally { rows.ResumeLayout(); }
         }
@@ -222,7 +320,7 @@ namespace TrayBattery
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (!rows.Visible)
+            if (ShowingSettings || !hasRows)
                 using (var separator = new Pen(SystemColors.ControlLight))
                     e.Graphics.DrawLine(separator, Px(14), Height - Px(FooterHeight), Width - Px(14), Height - Px(FooterHeight));
         }

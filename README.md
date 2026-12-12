@@ -1,25 +1,18 @@
 # TrayBattery
 
-Утилита для Windows, которая показывает заряд Apple Magic Keyboard, Magic Trackpad 2 и Magic Mouse 2 в области уведомлений.
+[Читать по-русски](README.ru.md)
 
-![Панель TrayBattery с демонстрационными данными](docs/preview.png)
+A Windows tray utility for checking the battery of Apple Magic Keyboard, Magic Trackpad 2, and Magic Mouse 2. Click the tray icon to see connected devices. The gear at the bottom left opens language and startup settings.
 
-- Левая точка — клавиатура, правая — трекпад и мышь. Если подключены оба указателя, цвет правой точки соответствует наименьшему доступному заряду. Точки появляются у подключённых групп.
-- Цвет точки, процента и полоски зависит от заряда. Зелёный — 41–100%, жёлтый — 21–40%, красный — 0–20%. Серый цвет означает, что заряд недоступен. Одна серая точка по центру означает, что подключённых устройств нет.
-- Левый клик открывает выпадающую панель рядом со значком, правый — меню с ручным обновлением и выходом. Клик за пределами панели закрывает её.
-- Состояние проверяется каждую секунду при открытой панели и раз в пять секунд при закрытой. Уведомления Windows о подключении и отключении HID-устройств запускают внеочередную проверку.
-- Панель показывает только подключённые устройства. Во время зарядки после имени появляется статус, к иконке добавляется кабель, а в подсказке трея появляется ⚡.
-- Интерфейс на русском при русском языке Windows. Для английского и остальных языков Windows используется английский интерфейс.
+![TrayBattery with sample battery readings](docs/preview.png)
 
-## Сборка и запуск
+## Build and run
 
-Для запуска нужны Windows 10/11 и .NET Framework 4.8 или 4.8.1. Для сборки нужен поддерживаемый .NET SDK. Из папки проекта выполните:
+Running TrayBattery requires Windows 10 or 11 and .NET Framework 4.8 or 4.8.1. To build it, use a supported .NET SDK and run these commands from the project folder:
 
     dotnet build TrayBattery.csproj -c Release
     Start-Process .\bin\Release\net48\TrayBattery.exe
 
-Проект также можно открыть и собрать в Visual Studio с компонентами для классических приложений .NET. При сборке через .NET SDK эталонные сборки для .NET Framework загружаются с NuGet, если их нет локально.
+You can also open the project in Visual Studio with the .NET desktop development workload. The .NET SDK restores the .NET Framework reference assemblies from NuGet when needed.
 
-Если значок скрыт, раскройте меню ^ рядом с часами.
-
-TrayBattery читает заряд по Bluetooth HID. Проверено с Magic Keyboard (0x0267) и Magic Trackpad 2 (0x0265). Показания Magic Mouse 2 и других вариантов клавиатуры зависят от наличия совместимого HID-отчёта; эти модели не проверены на физических устройствах.
+If the icon is hidden, open the overflow area next to the clock. TrayBattery reads battery data over Bluetooth HID and has been tested with Magic Keyboard (0x0267) and Magic Trackpad 2 (0x0265). Other models require a compatible HID report.

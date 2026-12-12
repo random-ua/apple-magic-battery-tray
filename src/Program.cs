@@ -50,7 +50,7 @@ namespace TrayBattery
                 if (!acquired) return 0;
                 try
                 {
-                    using (var app = new TrayApp(args.Contains("--show"), AppleBluetooth.Read))
+                    using (var app = new TrayApp(args.Contains("--show"), AppleBluetooth.Read, new TraySettings(Application.ExecutablePath)))
                         Application.Run(app);
                 }
                 finally { instance.ReleaseMutex(); }
@@ -64,7 +64,7 @@ namespace TrayBattery
         const int OpenRefreshMs = 1000;
         const int ClosedRefreshMs = 5000;
 
-        readonly BatteryPanel panel = new BatteryPanel();
+        readonly BatteryPanel panel;
         readonly BatteryDropDown popup;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
@@ -72,24 +72,43 @@ namespace TrayBattery
         readonly DeviceChangeWindow deviceEvents = new DeviceChangeWindow();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly Func<BatteryDevice[]> readBatteries;
+        readonly TraySettings settings;
+        readonly ToolStripMenuItem openMenu;
+        readonly ToolStripMenuItem refreshMenu;
+        readonly ToolStripMenuItem exitMenu;
         BatteryDevice[] devices = new BatteryDevice[0];
         Icon currentIcon;
+        DateTime? lastUpdated;
+        bool readFailed;
+        bool? startupEnabled;
         bool reading;
         bool refreshQueued;
         bool exiting;
         bool showOnStart;
 
-        public TrayApp(bool showOnStart, Func<BatteryDevice[]> readBatteries)
+        public TrayApp(bool showOnStart, Func<BatteryDevice[]> readBatteries, TraySettings settings)
         {
             this.showOnStart = showOnStart;
             this.readBatteries = readBatteries;
+            this.settings = settings;
+            try { UiText.Language = settings.ReadLanguage(); }
+            catch (Exception error)
+            {
+                Trace.TraceWarning(error.ToString());
+                UiText.Language = AppLanguage.System;
+            }
+            panel = new BatteryPanel();
             popup = new BatteryDropDown(panel);
             popup.Opened += delegate { timer.Interval = OpenRefreshMs; };
-            popup.Closed += delegate { timer.Interval = ClosedRefreshMs; };
-            menu.Items.Add(UiText.Open, null, delegate { Open(); });
-            menu.Items.Add(UiText.Refresh, null, delegate { Refresh(true); });
+            popup.Closed += delegate
+            {
+                timer.Interval = ClosedRefreshMs;
+                if (panel.ShowingSettings) panel.ShowSettings(false);
+            };
+            openMenu = (ToolStripMenuItem)menu.Items.Add(UiText.Open, null, delegate { Open(); });
+            refreshMenu = (ToolStripMenuItem)menu.Items.Add(UiText.Refresh, null, delegate { Refresh(true); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(UiText.Exit, null, delegate { ExitThread(); });
+            exitMenu = (ToolStripMenuItem)menu.Items.Add(UiText.Exit, null, delegate { ExitThread(); });
             tray.ContextMenuStrip = menu;
             tray.MouseClick += delegate(object sender, MouseEventArgs e)
             {
@@ -104,6 +123,9 @@ namespace TrayBattery
             };
 
             panel.RefreshRequested += delegate { Refresh(true); };
+            panel.SettingsRequested += delegate { ToggleSettings(); };
+            panel.LanguageChanged += ChangeLanguage;
+            panel.StartupChanged += ChangeStartup;
             deviceEvents.DevicesChanged += delegate
             {
                 deviceDebounce.Stop();
@@ -115,7 +137,7 @@ namespace TrayBattery
                 Refresh(true);
             };
 
-            Render(UiText.Checking);
+            Render();
             tray.Visible = true;
             timer.Tick += delegate
             {
@@ -136,6 +158,61 @@ namespace TrayBattery
             Refresh(true);
         }
 
+        void ToggleSettings()
+        {
+            if (!panel.ShowingSettings)
+            {
+                panel.ShowSettingsError("");
+                try { startupEnabled = settings.ReadStartup(); }
+                catch (Exception error)
+                {
+                    Trace.TraceWarning(error.ToString());
+                    startupEnabled = null;
+                    panel.ShowSettingsError(UiText.SettingsReadFailed);
+                }
+                panel.SetSettingsValues(UiText.Language, startupEnabled);
+            }
+            panel.ShowSettings(!panel.ShowingSettings);
+            popup.FitContent();
+        }
+
+        void ChangeLanguage(AppLanguage language)
+        {
+            try
+            {
+                settings.SaveLanguage(language);
+                UiText.Language = language;
+                panel.Localize();
+                panel.ShowSettingsError(startupEnabled.HasValue ? "" : UiText.SettingsReadFailed);
+                openMenu.Text = UiText.Open;
+                refreshMenu.Text = UiText.Refresh;
+                exitMenu.Text = UiText.Exit;
+                Render();
+            }
+            catch (Exception error)
+            {
+                Trace.TraceWarning(error.ToString());
+                panel.SetSettingsValues(UiText.Language, startupEnabled);
+                panel.ShowSettingsError(UiText.SettingsSaveFailed);
+            }
+        }
+
+        void ChangeStartup(bool enabled)
+        {
+            try
+            {
+                settings.SaveStartup(enabled);
+                startupEnabled = enabled;
+                panel.ShowSettingsError("");
+            }
+            catch (Exception error)
+            {
+                Trace.TraceWarning(error.ToString());
+                panel.SetSettingsValues(UiText.Language, startupEnabled);
+                panel.ShowSettingsError(UiText.SettingsSaveFailed);
+            }
+        }
+
         async void Refresh(bool queueIfBusy)
         {
             if (exiting) return;
@@ -148,12 +225,12 @@ namespace TrayBattery
             try
             {
                 BatteryDevice[] result = await Task.Run(readBatteries);
-                if (!exiting) ApplyReadings(result, UiText.Updated(DateTime.Now));
+                if (!exiting) ApplyReadings(result, false);
             }
             catch (Exception error)
             {
                 Trace.TraceWarning(error.ToString());
-                if (!exiting) ApplyReadings(new BatteryDevice[0], UiText.ReadFailed);
+                if (!exiting) ApplyReadings(new BatteryDevice[0], true);
             }
             finally
             {
@@ -166,15 +243,23 @@ namespace TrayBattery
             }
         }
 
-        void ApplyReadings(BatteryDevice[] readings, string timestamp)
+        void ApplyReadings(BatteryDevice[] readings, bool failed)
         {
+            readFailed = failed;
+            if (!failed) lastUpdated = DateTime.Now;
             if (SameReadings(devices, readings))
             {
-                panel.SetTimestamp(timestamp);
+                panel.SetTimestamp(Timestamp());
                 return;
             }
             devices = readings;
-            Render(timestamp);
+            Render();
+        }
+
+        string Timestamp()
+        {
+            if (readFailed) return UiText.ReadFailed;
+            return lastUpdated.HasValue ? UiText.Updated(lastUpdated.Value) : UiText.Checking;
         }
 
         static bool SameReadings(BatteryDevice[] left, BatteryDevice[] right)
@@ -191,9 +276,9 @@ namespace TrayBattery
             return true;
         }
 
-        void Render(string timestamp)
+        void Render()
         {
-            panel.SetReadings(devices, timestamp);
+            panel.SetReadings(devices, Timestamp());
             popup.FitContent();
             Icon replacement = TrayGlyph.Create(devices);
             tray.Icon = replacement;
