@@ -21,7 +21,7 @@ namespace TrayBattery
             if (args.Length == 2 && args[0] == "--diagnostics")
             {
                 var lines = AppleBluetooth.Read().Select(d =>
-                    String.Join("\t", d.Kind, d.Name, d.Model, d.Connected, d.Percent));
+                    String.Join("\t", d.Kind, d.Name, d.Model, d.Connected, d.Percent, d.Charge));
                 File.WriteAllLines(args[1], lines, Encoding.UTF8);
                 return 0;
             }
@@ -154,6 +154,7 @@ namespace TrayBattery
             {
                 string item = String.Format(" · {0}: {1}", device.Name,
                     device.Percent.HasValue ? device.Percent + "%" : "—");
+                if (device.Charge == ChargeState.Charging) item += " ⚡";
                 if (tooltip.Length + item.Length <= 63) tooltip += item;
             }
             tray.Text = tooltip;

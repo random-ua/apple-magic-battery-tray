@@ -12,6 +12,8 @@ namespace TrayBattery
     static class AppleBluetooth
     {
         const int HidSuccess = 0x110000;
+        const ushort BatterySystem = 0x85, ChargingUsage = 0x44, FullyChargedUsage = 0x46;
+        const byte BatteryReportId = 0x90;
         static readonly IntPtr InvalidHandle = new IntPtr(-1);
         static readonly Regex BluetoothAddress = new Regex(
             @"^BTHENUM\\(?:DEV_([0-9A-F]{12})\\|\{[^}]+\}.*&([0-9A-F]{12})_C[0-9A-F]+$)",
@@ -83,8 +85,9 @@ namespace TrayBattery
             string name = haveInfo && !string.IsNullOrWhiteSpace(info.Name) ? info.Name : model;
             // A currently enumerated HID device is the fallback if Windows cannot query its radio.
             bool connected = !haveInfo || info.Connected != 0;
-            int? percent = connected ? ReadPercent(path) : null;
-            devices[address] = new BatteryDevice(kind, name, model, connected, percent);
+            ChargeState charge = ChargeState.Unknown;
+            int? percent = connected ? ReadBattery(path, out charge) : null;
+            devices[address] = new BatteryDevice(kind, name, model, connected, percent, charge);
         }
 
         static bool Identify(int pid, out DeviceKind kind, out string model)
@@ -121,8 +124,9 @@ namespace TrayBattery
             return false;
         }
 
-        static int? ReadPercent(string path)
+        static int? ReadBattery(string path, out ChargeState charge)
         {
+            charge = ChargeState.Unknown;
             using (SafeFileHandle file = CreateFile(path, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
             {
                 IntPtr data;
@@ -137,10 +141,13 @@ namespace TrayBattery
                     if (length < 3) return null;
 
                     var report = new byte[length];
-                    report[0] = 0x90;
+                    report[0] = BatteryReportId;
+                    if (!HidD_GetInputReport(file, report, length) || report[0] != BatteryReportId) return null;
+
+                    ushort buttonCount = BitConverter.ToUInt16(caps, 46);
+                    charge = ReadChargeState(data, report, buttonCount);
                     int value;
-                    if (HidD_GetInputReport(file, report, length) &&
-                        HidP_GetUsageValue(0, 0x85, 0, 0x65, out value, data, report, length) == HidSuccess &&
+                    if (HidP_GetUsageValue(0, BatterySystem, 0, 0x65, out value, data, report, length) == HidSuccess &&
                         value >= 0 && value <= 100)
                         return value;
 
@@ -149,6 +156,39 @@ namespace TrayBattery
                 finally { HidD_FreePreparsedData(data); }
             }
         }
+
+        static ChargeState ReadChargeState(IntPtr data, byte[] report, ushort buttonCount)
+        {
+            if (buttonCount == 0) return ChargeState.Unknown;
+            var buttonCaps = new ButtonCapability[buttonCount];
+            bool canCharge = HasBatteryFlag(data, buttonCaps, ChargingUsage);
+            bool canReportFull = HasBatteryFlag(data, buttonCaps, FullyChargedUsage);
+            if (!canCharge && !canReportFull) return ChargeState.Unknown;
+
+            uint length = HidP_MaxUsageListLength(0, BatterySystem, data);
+            if (length == 0) return ChargeState.Unknown;
+            var active = new ushort[length];
+            if (HidP_GetUsages(0, BatterySystem, 0, active, ref length, data, report, report.Length) != HidSuccess)
+                return ChargeState.Unknown;
+            if (canCharge && Array.IndexOf(active, ChargingUsage, 0, (int)length) >= 0)
+                return ChargeState.Charging;
+            if (canReportFull && Array.IndexOf(active, FullyChargedUsage, 0, (int)length) >= 0)
+                return ChargeState.Full;
+            return canCharge ? ChargeState.NotCharging : ChargeState.Unknown;
+        }
+
+        static bool HasBatteryFlag(IntPtr data, ButtonCapability[] caps, ushort usage)
+        {
+            ushort count = (ushort)caps.Length;
+            if (HidP_GetSpecificButtonCaps(0, BatterySystem, 0, usage, caps, ref count, data) != HidSuccess)
+                return false;
+            for (int i = 0; i < count; i++)
+                if (caps[i].ReportId == BatteryReportId) return true;
+            return false;
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 72)]
+        struct ButtonCapability { [FieldOffset(2)] public byte ReportId; }
 
         [StructLayout(LayoutKind.Sequential)]
         struct InterfaceData { public int Size; public Guid ClassGuid; public int Flags; public IntPtr Reserved; }
@@ -197,6 +237,14 @@ namespace TrayBattery
         [DllImport("hid.dll")]
         static extern int HidP_GetUsageValue(int type, ushort page, ushort collection, ushort usage,
             out int value, IntPtr data, byte[] report, int length);
+        [DllImport("hid.dll")]
+        static extern int HidP_GetSpecificButtonCaps(int type, ushort page, ushort collection, ushort usage,
+            [Out] ButtonCapability[] caps, ref ushort length, IntPtr data);
+        [DllImport("hid.dll")]
+        static extern uint HidP_MaxUsageListLength(int type, ushort page, IntPtr data);
+        [DllImport("hid.dll")]
+        static extern int HidP_GetUsages(int type, ushort page, ushort collection, [Out] ushort[] usages,
+            ref uint length, IntPtr data, byte[] report, int reportLength);
 
         [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode)]
         static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);

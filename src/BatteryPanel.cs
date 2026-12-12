@@ -207,7 +207,7 @@ namespace TrayBattery
                 DrawDevice(g, device.Kind, device.Connected ? Palette.Text : Palette.Muted);
                 string details = device.Status;
                 if (!String.IsNullOrEmpty(device.Model) && device.Name != device.Model)
-                    details = device.Model + "  ·  " + details;
+                    details += "  ·  " + device.Model;
 
                 using (var primary = new SolidBrush(device.Connected ? Palette.Text : Palette.Muted))
                 using (var supporting = new SolidBrush(device.Connected ? Palette.Secondary : Palette.Muted))
@@ -216,7 +216,7 @@ namespace TrayBattery
                 using (var right = new StringFormat { Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
                 {
                     g.DrawString(device.Name, nameFont, primary, new RectangleF(58, 9, width - 135, 20), left);
-                    g.DrawString(details, statusFont, supporting, new RectangleF(58, 29, width - 118, 20), left);
+                    g.DrawString(details, statusFont, supporting, new RectangleF(58, 29, width - 73, 20), left);
                     g.DrawString(device.Percent.HasValue ? device.Percent + "%" : "—", percentFont, level,
                         new RectangleF(width - 75, 10, 62, 29), right);
                 }
