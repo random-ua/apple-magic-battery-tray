@@ -50,7 +50,7 @@ namespace TrayBattery
                 if (!acquired) return 0;
                 try
                 {
-                    using (var app = new TrayApp(args.Contains("--show")))
+                    using (var app = new TrayApp(args.Contains("--show"), AppleBluetooth.Read))
                         Application.Run(app);
                 }
                 finally { instance.ReleaseMutex(); }
@@ -61,48 +61,71 @@ namespace TrayBattery
 
     sealed class TrayApp : ApplicationContext
     {
-        const int AutoRefreshMs = 30000;
+        const int OpenRefreshMs = 1000;
+        const int ClosedRefreshMs = 5000;
 
         readonly BatteryPanel panel = new BatteryPanel();
         readonly BatteryDropDown popup;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
+        readonly System.Windows.Forms.Timer deviceDebounce = new System.Windows.Forms.Timer { Interval = 180 };
+        readonly DeviceChangeWindow deviceEvents = new DeviceChangeWindow();
         readonly NotifyIcon tray = new NotifyIcon();
+        readonly Func<BatteryDevice[]> readBatteries;
         BatteryDevice[] devices = new BatteryDevice[0];
         Icon currentIcon;
         bool reading;
+        bool refreshQueued;
         bool exiting;
         bool showOnStart;
 
-        public TrayApp(bool showOnStart)
+        public TrayApp(bool showOnStart, Func<BatteryDevice[]> readBatteries)
         {
             this.showOnStart = showOnStart;
+            this.readBatteries = readBatteries;
             popup = new BatteryDropDown(panel);
+            popup.Opened += delegate { timer.Interval = OpenRefreshMs; };
+            popup.Closed += delegate { timer.Interval = ClosedRefreshMs; };
             menu.Items.Add(UiText.Open, null, delegate { Open(); });
-            menu.Items.Add(UiText.Refresh, null, delegate { Refresh(); });
+            menu.Items.Add(UiText.Refresh, null, delegate { Refresh(true); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(UiText.Exit, null, delegate { ExitThread(); });
             tray.ContextMenuStrip = menu;
             tray.MouseClick += delegate(object sender, MouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left) return;
+                if (popup.ConsumeOutsideClickAt(Cursor.Position))
+                {
+                    if (popup.Visible) popup.Close();
+                    return;
+                }
                 if (popup.Visible) popup.Close();
                 else Open();
             };
 
-            panel.RefreshRequested += delegate { Refresh(); };
+            panel.RefreshRequested += delegate { Refresh(true); };
+            deviceEvents.DevicesChanged += delegate
+            {
+                deviceDebounce.Stop();
+                deviceDebounce.Start();
+            };
+            deviceDebounce.Tick += delegate
+            {
+                deviceDebounce.Stop();
+                Refresh(true);
+            };
 
             Render(UiText.Checking);
             tray.Visible = true;
             timer.Tick += delegate
             {
-                timer.Interval = AutoRefreshMs;
+                timer.Interval = popup.Visible ? OpenRefreshMs : ClosedRefreshMs;
                 if (this.showOnStart)
                 {
                     this.showOnStart = false;
                     Open();
                 }
-                else Refresh();
+                else Refresh(false);
             };
             timer.Start();
         }
@@ -110,30 +133,62 @@ namespace TrayBattery
         void Open()
         {
             popup.OpenAt(Cursor.Position);
-            Refresh();
+            Refresh(true);
         }
 
-        async void Refresh()
+        async void Refresh(bool queueIfBusy)
         {
-            if (reading || exiting) return;
+            if (exiting) return;
+            if (reading)
+            {
+                refreshQueued |= queueIfBusy;
+                return;
+            }
             reading = true;
             try
             {
-                BatteryDevice[] result = await Task.Run(() => AppleBluetooth.Read());
-                if (exiting) return;
-                devices = result;
-                Render(UiText.Updated(DateTime.Now));
+                BatteryDevice[] result = await Task.Run(readBatteries);
+                if (!exiting) ApplyReadings(result, UiText.Updated(DateTime.Now));
             }
             catch (Exception error)
             {
                 Trace.TraceWarning(error.ToString());
-                if (!exiting)
+                if (!exiting) ApplyReadings(new BatteryDevice[0], UiText.ReadFailed);
+            }
+            finally
+            {
+                reading = false;
+                if (refreshQueued)
                 {
-                    devices = new BatteryDevice[0];
-                    Render(UiText.ReadFailed);
+                    refreshQueued = false;
+                    Refresh(false);
                 }
             }
-            finally { reading = false; }
+        }
+
+        void ApplyReadings(BatteryDevice[] readings, string timestamp)
+        {
+            if (SameReadings(devices, readings))
+            {
+                panel.SetTimestamp(timestamp);
+                return;
+            }
+            devices = readings;
+            Render(timestamp);
+        }
+
+        static bool SameReadings(BatteryDevice[] left, BatteryDevice[] right)
+        {
+            if (left.Length != right.Length) return false;
+            for (int i = 0; i < left.Length; i++)
+            {
+                var a = left[i];
+                var b = right[i];
+                if (a.Kind != b.Kind || a.Name != b.Name || a.Model != b.Model ||
+                    a.Connected != b.Connected || a.Percent != b.Percent || a.Charge != b.Charge)
+                    return false;
+            }
+            return true;
         }
 
         void Render(string timestamp)
@@ -168,12 +223,15 @@ namespace TrayBattery
             {
                 exiting = true;
                 timer.Stop();
+                deviceDebounce.Stop();
+                deviceEvents.Dispose();
+                popup.Dispose();
                 timer.Dispose();
+                deviceDebounce.Dispose();
                 tray.Visible = false;
                 tray.Dispose();
                 if (currentIcon != null) currentIcon.Dispose();
                 menu.Dispose();
-                popup.Dispose();
             }
             base.Dispose(disposing);
         }

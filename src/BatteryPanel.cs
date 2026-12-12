@@ -10,13 +10,20 @@ namespace TrayBattery
 {
     sealed class BatteryDropDown : ToolStripDropDown
     {
+        const int CloseOnOutsideClick = 0x8001; // WM_APP + 1
         readonly BatteryPanel panel;
         readonly ToolStripControlHost host;
+        readonly MouseHook mouseHook;
         Point anchor;
+        Point outsideClick;
+        int outsideClickTick;
+        bool outsideClickPending;
+        IntPtr hookHandle;
 
         public BatteryDropDown(BatteryPanel panel)
         {
             this.panel = panel;
+            mouseHook = OnGlobalMouse;
             AccessibleName = "TrayBattery";
             AutoClose = true;
             Padding = new Padding(1);
@@ -37,7 +44,80 @@ namespace TrayBattery
             anchor = point;
             FitContent();
             Show(PlaceAtAnchor());
+            SetForegroundWindow(Handle);
         }
+
+        protected override void OnOpened(EventArgs e)
+        {
+            base.OnOpened(e);
+            // A shell click can leave the tray menu outside normal WinForms activation tracking.
+            if (hookHandle == IntPtr.Zero)
+                hookHandle = SetWindowsHookEx(14, mouseHook, GetModuleHandle(null), 0); // WH_MOUSE_LL
+        }
+
+        protected override void OnClosed(ToolStripDropDownClosedEventArgs e)
+        {
+            StopTrackingMouse();
+            base.OnClosed(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) StopTrackingMouse();
+            base.Dispose(disposing);
+        }
+
+        void StopTrackingMouse()
+        {
+            if (hookHandle == IntPtr.Zero) return;
+            UnhookWindowsHookEx(hookHandle);
+            hookHandle = IntPtr.Zero;
+        }
+
+        IntPtr OnGlobalMouse(int code, IntPtr message, IntPtr data)
+        {
+            int kind = message.ToInt32();
+            if (code == 0 && (kind == 0x201 || kind == 0x204 || kind == 0x207 || kind == 0x20B))
+            {
+                var point = new Point(Marshal.ReadInt32(data), Marshal.ReadInt32(data, 4));
+                if (Visible && !Bounds.Contains(point) && IsHandleCreated)
+                {
+                    outsideClick = point;
+                    outsideClickTick = Environment.TickCount;
+                    outsideClickPending = true;
+                    PostMessage(Handle, CloseOnOutsideClick, IntPtr.Zero, IntPtr.Zero);
+                }
+            }
+            return CallNextHookEx(IntPtr.Zero, code, message, data);
+        }
+
+        public bool ConsumeOutsideClickAt(Point point)
+        {
+            bool sameClick = outsideClickPending && unchecked((uint)(Environment.TickCount - outsideClickTick)) < 500 &&
+                Math.Abs(point.X - outsideClick.X) <= 6 && Math.Abs(point.Y - outsideClick.Y) <= 6;
+            outsideClickPending = false;
+            return sameClick;
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == CloseOnOutsideClick)
+            {
+                if (Visible) Close(ToolStripDropDownCloseReason.AppClicked);
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
+        delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW", SetLastError = true)]
+        static extern IntPtr SetWindowsHookEx(int id, MouseHook handler, IntPtr module, uint thread);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr handle);
+        [DllImport("user32.dll")]
+        static extern IntPtr CallNextHookEx(IntPtr handle, int code, IntPtr message, IntPtr data);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
 
         Point PlaceAtAnchor()
         {
@@ -103,6 +183,11 @@ namespace TrayBattery
 
         int Px(int value) { return (int)Math.Round(value * scale); }
 
+        public void SetTimestamp(string timestamp)
+        {
+            if (updated.Text != timestamp) updated.Text = timestamp;
+        }
+
         public void SetReadings(BatteryDevice[] devices, string timestamp)
         {
             BatteryDevice[] connected = devices.Where(device => device.Connected).ToArray();
@@ -128,7 +213,7 @@ namespace TrayBattery
                 ClientSize = new Size(Px(PanelWidth), Px(TopPadding) + rowArea + Px(FooterHeight));
                 updated.SetBounds(Px(14), Height - Px(35), Px(194), Px(26));
                 refresh.Location = new Point(Width - Px(98), Height - Px(35));
-                updated.Text = timestamp;
+                SetTimestamp(timestamp);
                 Invalidate();
             }
             finally { rows.ResumeLayout(); }
